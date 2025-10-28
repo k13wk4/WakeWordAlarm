@@ -1,0 +1,4 @@
+<resources>
+
+    <style name="Theme.WakeWordAlarm" parent="Theme.Material3.DayNight.NoActionBar" />
+</resources>
