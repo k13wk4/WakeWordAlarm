@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <!-- TODO Remove the following backup rules when/if backing up credentials becomes normal practice. All credential types are excluded from backup by default.
+    <exclude domain="sharedpref" path="my_credentials.xml"/>
+    -->
+</full-backup-content>

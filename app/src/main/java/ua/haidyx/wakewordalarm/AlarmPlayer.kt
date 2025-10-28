@@ -1,50 +1,40 @@
 package ua.haidyx.wakewordalarm
 
 import android.content.Context
-import android.media.MediaPlayer
+import android.media.Ringtone
 import android.media.RingtoneManager
 import android.net.Uri
-import android.util.Log
 
-class AlarmPlayer(private val context: Context) {
+object AlarmPlayer {
 
-    private var mediaPlayer: MediaPlayer? = null
+    private var ringtone: Ringtone? = null
+    private const val PREFS_NAME = "app_prefs"
+    private const val RINGTONE_URI_KEY = "ringtone_uri"
 
-    fun playAlarm(audioUri: String?) {
-        stopAlarm()
-
-        try {
-            if (audioUri != null) {
-                // Воспроизводим выбранный пользователем файл
-                mediaPlayer = MediaPlayer.create(context, Uri.parse(audioUri))
-            } else {
-                // Используем стандартный системный звук будильника
-                val defaultAlarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-                mediaPlayer = MediaPlayer.create(context, defaultAlarmUri)
-            }
-
-            mediaPlayer?.let { player ->
-                player.isLooping = true
-                player.setOnCompletionListener { stopAlarm() }
-                player.start()
-                Log.i("AlarmPlayer", "Alarm started")
-            } ?: run {
-                Log.e("AlarmPlayer", "MediaPlayer.create returned null")
-            }
-        } catch (e: Exception) {
-            Log.e("AlarmPlayer", "Error playing alarm: ${e.message}")
+    fun play(context: Context) {
+        if (ringtone?.isPlaying == true) {
+            return
         }
+
+        // Получаем SharedPreferences
+        val sharedPreferences = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        // Достаем сохраненный Uri мелодии
+        val savedUriString = sharedPreferences.getString(RINGTONE_URI_KEY, null)
+
+        val ringtoneUri: Uri = if (savedUriString != null) {
+            // Если пользователь что-то выбрал, используем его выбор
+            Uri.parse(savedUriString)
+        } else {
+            // Иначе, используем мелодию будильника по умолчанию
+            RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+        }
+
+        ringtone = RingtoneManager.getRingtone(context, ringtoneUri)
+        ringtone?.play()
     }
 
-    fun stopAlarm() {
-        mediaPlayer?.let { player ->
-            if (player.isPlaying) {
-                player.stop()
-            }
-            player.release()
-            mediaPlayer = null
-            Log.i("AlarmPlayer", "Alarm stopped")
-        }
+    fun stop() {
+        ringtone?.stop()
+        ringtone = null
     }
 }

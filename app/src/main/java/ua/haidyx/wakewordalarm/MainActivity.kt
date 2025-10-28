@@ -1,337 +1,208 @@
+@file:OptIn(ExperimentalMaterial3Api::class) // Разрешает использование экспериментальных API Material 3
+
 package ua.haidyx.wakewordalarm
 
 import android.Manifest
+import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.speech.RecognizerIntent
-import android.widget.RadioGroup
-import android.widget.TextView
 import android.widget.Toast
-import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AlertDialog
-import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.app.AppCompatDelegate
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import androidx.core.content.edit
-import androidx.core.net.toUri
-import com.google.android.material.button.MaterialButton
-import com.google.android.material.materialswitch.MaterialSwitch
 
-class MainActivity : AppCompatActivity() {
+class MainActivity : ComponentActivity() {
 
-    private val PREFS_NAME = "theme_prefs"
-    private val KEY_THEME_MODE = "theme_mode"
-    private val KEY_SERVICE_RUNNING = "service_running"
-    private val KEY_LANGUAGE_NOTIFICATION_SHOWN = "language_notification_shown"
+    private val PREFS_NAME = "app_prefs"
+    private val WAKE_WORD_KEY = "wake_word_phrase"
+    private val DEFAULT_WAKE_WORD = "черговий електрик"
+    private val RINGTONE_URI_KEY = "ringtone_uri"
 
-    private lateinit var switchListen: MaterialSwitch
-    private lateinit var buttonChooseAudio: MaterialButton
-    private lateinit var buttonDownloadLanguage: MaterialButton
-    private lateinit var textSelectedAudio: TextView
-    private var audioUri: String? = null
+    // Запрос разрешения на запись аудио
+    private val requestAudioPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted: Boolean ->
+            if (isGranted) {
+                toggleService(true)
+            } else {
+                Toast.makeText(this, "Разрешение на запись аудио необходимо для работы", Toast.LENGTH_LONG).show()
+            }
+        }
 
-    private lateinit var requestPermissionLauncher: ActivityResultLauncher<String>
-    private lateinit var ringtonePickerLauncher: ActivityResultLauncher<Intent>
+    // Запрос разрешения на показ уведомлений (для Android 13+)
+    private val requestNotificationPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted: Boolean ->
+            if (!isGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                Toast.makeText(this, "Разрешение на уведомления нужно для отображения статуса в фоне", Toast.LENGTH_LONG).show()
+            }
+            // После запроса уведомлений, в любом случае проверяем аудио
+            checkAudioPermission()
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        applyThemeFromPrefs()
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_main)
+        setContent {
+            MaterialTheme {
+                MainScreen(
+                    onToggleService = { shouldStart, wakeWord ->
+                        val sharedPreferences = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                        sharedPreferences.edit().putString(WAKE_WORD_KEY, wakeWord).apply()
 
-        initializeViews()
-        setupLaunchers()
-        setupListeners()
-        setupTheme()
-        requestNotificationPermission()
-    }
-
-    override fun onResume() {
-        super.onResume()
-        checkOfflineLanguageAvailability()
-    }
-
-    private fun initializeViews() {
-        switchListen = findViewById(R.id.switchListen)
-        buttonChooseAudio = findViewById(R.id.buttonChooseAudio)
-        buttonDownloadLanguage = findViewById(R.id.buttonDownloadLanguage)
-        textSelectedAudio = findViewById(R.id.textSelectedAudio)
-
-        switchListen.isChecked = false
-        audioUri = getPreferences(MODE_PRIVATE).getString("audioUri", null)
-        updateAudioText()
-    }
-
-    private fun setupLaunchers() {
-        requestPermissionLauncher = registerForActivityResult(
-            ActivityResultContracts.RequestPermission()
-        ) { isGranted ->
-            if (isGranted) {
-                checkAndStartService()
-            } else {
-                Toast.makeText(
-                    this,
-                    "Разрешения необходимы для работы приложения",
-                    Toast.LENGTH_LONG
-                ).show()
-                switchListen.isChecked = false
-            }
-        }
-
-        ringtonePickerLauncher = registerForActivityResult(
-            ActivityResultContracts.StartActivityForResult()
-        ) { result ->
-            if (result.resultCode == RESULT_OK && result.data != null) {
-                val uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    result.data?.getParcelableExtra(
-                        RingtoneManager.EXTRA_RINGTONE_PICKED_URI,
-                        Uri::class.java
-                    )
-                } else {
-                    @Suppress("DEPRECATION")
-                    result.data?.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
-                }
-
-                uri?.let {
-                    audioUri = it.toString()
-                    getPreferences(MODE_PRIVATE).edit {
-                        putString("audioUri", audioUri)
+                        if (shouldStart) {
+                            checkPermissionsAndStart()
+                        } else {
+                            toggleService(false)
+                        }
                     }
-                    updateAudioText()
-                    Toast.makeText(this, "Мелодия выбрана", Toast.LENGTH_SHORT).show()
-                }
+                )
             }
         }
     }
 
-    private fun setupListeners() {
-        buttonChooseAudio.setOnClickListener {
-            openRingtonePicker()
-        }
-
-        buttonDownloadLanguage.setOnClickListener {
-            openLanguageDownloadSettings()
-        }
-
-        switchListen.setOnCheckedChangeListener { _, isChecked ->
-            if (isChecked) {
-                requestAllPermissions()
-            } else {
-                stopListeningService()
-            }
-        }
-    }
-
-    private fun setupTheme() {
-        val themeGroup = findViewById<RadioGroup>(R.id.themeRadioGroup)
-        val currentMode = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-            .getInt(KEY_THEME_MODE, AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
-
-        when (currentMode) {
-            AppCompatDelegate.MODE_NIGHT_NO -> themeGroup.check(R.id.radioLight)
-            AppCompatDelegate.MODE_NIGHT_YES -> themeGroup.check(R.id.radioDark)
-            AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM -> themeGroup.check(R.id.radioSystem)
-        }
-
-        themeGroup.setOnCheckedChangeListener { _, checkedId ->
-            when (checkedId) {
-                R.id.radioLight -> changeTheme(AppCompatDelegate.MODE_NIGHT_NO)
-                R.id.radioDark -> changeTheme(AppCompatDelegate.MODE_NIGHT_YES)
-                R.id.radioSystem -> changeTheme(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
-            }
-        }
-    }
-
-    private fun openRingtonePicker() {
-        val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
-            putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
-            putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Выберите мелодию будильника")
-            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
-            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
-
-            audioUri?.let {
-                putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, it.toUri())
-            }
-        }
-        ringtonePickerLauncher.launch(intent)
-    }
-
-    private fun openLanguageDownloadSettings() {
-        try {
-            val intent = Intent()
-            intent.action = "com.android.settings.TTS_SETTINGS"
-            intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK
-            startActivity(intent)
-
-            Toast.makeText(
-                this,
-                "Найдите 'Офлайн распознавание речи' и скачайте украинский язык",
-                Toast.LENGTH_LONG
-            ).show()
-        } catch (e: Exception) {
-            try {
-                val intent =
-                    packageManager.getLaunchIntentForPackage("com.google.android.googlequicksearchbox")
-                if (intent != null) {
-                    startActivity(intent)
-                    Toast.makeText(
-                        this,
-                        "Откройте настройки → Голосовой ввод → Офлайн распознавание",
-                        Toast.LENGTH_LONG
-                    ).show()
-                } else {
-                    openGeneralSettings()
-                }
-            } catch (e2: Exception) {
-                openGeneralSettings()
-            }
-        }
-    }
-
-    private fun openGeneralSettings() {
-        try {
-            val intent = Intent(android.provider.Settings.ACTION_SETTINGS)
-            startActivity(intent)
-            Toast.makeText(
-                this,
-                "Откройте: Google → Голосовой ввод → Офлайн распознавание речи",
-                Toast.LENGTH_LONG
-            ).show()
-        } catch (e: Exception) {
-            Toast.makeText(
-                this,
-                "Не удалось открыть настройки. Откройте вручную: Настройки → Google → Голосовой ввод",
-                Toast.LENGTH_LONG
-            ).show()
-        }
-    }
-
-    private fun checkOfflineLanguageAvailability() {
-        val shownNotification =
-            getPreferences(MODE_PRIVATE).getBoolean(KEY_LANGUAGE_NOTIFICATION_SHOWN, false)
-
-        if (!shownNotification && !isOfflineLanguageAvailable()) {
-            AlertDialog.Builder(this)
-                .setTitle("Офлайн-распознавание")
-                .setMessage("Для работы без интернета рекомендуется скачать украинский языковой пакет. Скачать сейчас?")
-                .setPositiveButton("Скачать") { _, _ ->
-                    openLanguageDownloadSettings()
-                    getPreferences(MODE_PRIVATE).edit {
-                        putBoolean(KEY_LANGUAGE_NOTIFICATION_SHOWN, true)
-                    }
-                }
-                .setNegativeButton("Позже", null)
-                .show()
-        }
-    }
-
-    private fun isOfflineLanguageAvailable(): Boolean {
-        return try {
-            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "uk-UA")
-            intent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-            packageManager.queryIntentActivities(intent, 0).isNotEmpty()
-        } catch (e: Exception) {
-            false
-        }
-    }
-
-    private fun requestNotificationPermission() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
-                != PackageManager.PERMISSION_GRANTED
-            ) {
-                requestPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-            }
-        }
-    }
-
-    private fun requestAllPermissions() {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
-            != PackageManager.PERMISSION_GRANTED
+    private fun checkPermissionsAndStart() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
-            requestPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-            return
+            requestNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            checkAudioPermission()
+        }
+    }
+
+    private fun checkAudioPermission() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            toggleService(true)
+        } else {
+            requestAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    private fun toggleService(start: Boolean) {
+        Intent(this, WakeWordService::class.java).also { intent ->
+            if (start) {
+                ContextCompat.startForegroundService(this, intent)
+            } else {
+                stopService(intent)
+            }
+        }
+    }
+
+    @Composable
+    fun MainScreen(onToggleService: (Boolean, String) -> Unit) {
+        val context = LocalContext.current
+        val sharedPreferences = remember { context.getSharedPreferences(PREFS_NAME, MODE_PRIVATE) }
+
+        var wakeWord by remember {
+            mutableStateOf(sharedPreferences.getString(WAKE_WORD_KEY, DEFAULT_WAKE_WORD) ?: DEFAULT_WAKE_WORD)
+        }
+        var isServiceEnabled by remember { mutableStateOf(false) }
+
+        // --- ЛОГИКА ДЛЯ ВЫБОРА МЕЛОДИИ ---
+
+        var selectedRingtoneName by remember { mutableStateOf("Загрузка...") }
+
+        fun getRingtoneName(context: Context, uri: Uri?): String {
+            if (uri == null) return "По умолчанию"
+            return try {
+                RingtoneManager.getRingtone(context, uri).getTitle(context)
+            } catch (e: Exception) {
+                "Неизвестная мелодия"
+            }
         }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
-                != PackageManager.PERMISSION_GRANTED
+        LaunchedEffect(Unit) {
+            val savedUriString = sharedPreferences.getString(RINGTONE_URI_KEY, null)
+            val uri = savedUriString?.let { Uri.parse(it) }
+            selectedRingtoneName = getRingtoneName(context, uri)
+        }
+
+        val ringtonePickerLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.StartActivityForResult()
+        ) { result ->
+            if (result.resultCode == Activity.RESULT_OK) {
+                val uri = result.data?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+                if (uri != null) {
+                    sharedPreferences.edit().putString(RINGTONE_URI_KEY, uri.toString()).apply()
+                    selectedRingtoneName = getRingtoneName(context, uri)
+                }
+            }
+        }
+
+        val ringtonePickerIntent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER)
+
+        // --- КОНЕЦ ЛОГИКИ ДЛЯ ВЫБОРА МЕЛОДИИ ---
+
+        Scaffold(
+            topBar = {
+                TopAppBar(title = { Text("Wake Word Alarm") })
+            }
+        ) { paddingValues ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(paddingValues)
+                    .padding(16.dp),
+                horizontalAlignment = Alignment.Start,
+                verticalArrangement = Arrangement.spacedBy(24.dp)
             ) {
-                requestPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                return
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Включить прослушивание", style = MaterialTheme.typography.titleMedium)
+                    Switch(
+                        checked = isServiceEnabled,
+                        onCheckedChange = { isChecked ->
+                            if (isChecked && wakeWord.isBlank()) {
+                                Toast.makeText(context, "Фраза не может быть пустой", Toast.LENGTH_SHORT).show()
+                                return@Switch
+                            }
+                            isServiceEnabled = isChecked
+                            onToggleService(isChecked, wakeWord)
+                        }
+                    )
+                }
+
+                OutlinedTextField(
+                    value = wakeWord,
+                    onValueChange = { wakeWord = it },
+                    label = { Text("Фраза для пробуждения") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Button(onClick = {
+                        ringtonePickerLauncher.launch(ringtonePickerIntent)
+                    }) {
+                        Text("Выбрать мелодию")
+                    }
+                    Text(
+                        text = "Текущая: $selectedRingtoneName",
+                        style = MaterialTheme.typography.bodyMedium,
+                        textAlign = TextAlign.End,
+                        modifier = Modifier.padding(start = 16.dp)
+                    )
+                }
             }
         }
-
-        startListeningService()
-    }
-
-    private fun checkAndStartService() {
-        val hasAudioPermission = ContextCompat.checkSelfPermission(
-            this, Manifest.permission.RECORD_AUDIO
-        ) == PackageManager.PERMISSION_GRANTED
-
-        val hasNotificationPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            ContextCompat.checkSelfPermission(
-                this, Manifest.permission.POST_NOTIFICATIONS
-            ) == PackageManager.PERMISSION_GRANTED
-        } else {
-            true
-        }
-
-        if (hasAudioPermission && hasNotificationPermission) {
-            startListeningService()
-        } else {
-            requestAllPermissions()
-        }
-    }
-
-    private fun updateAudioText() {
-        audioUri?.let { uri ->
-            try {
-                val ringtone = RingtoneManager.getRingtone(this, Uri.parse(uri))
-                val title = ringtone?.getTitle(this) ?: "Выбрано"
-                textSelectedAudio.text = "Мелодия: $title"
-                return
-            } catch (_: Exception) {
-                // Fallback to default
-            }
-        }
-        textSelectedAudio.text = "Системный звук будильника (по умолчанию)"
-    }
-
-    private fun applyThemeFromPrefs() {
-        val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-        val mode = prefs.getInt(KEY_THEME_MODE, AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
-        AppCompatDelegate.setDefaultNightMode(mode)
-    }
-
-    private fun changeTheme(mode: Int) {
-        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit {
-            putInt(KEY_THEME_MODE, mode)
-        }
-        AppCompatDelegate.setDefaultNightMode(mode)
-    }
-
-    private fun startListeningService() {
-        val intent = Intent(this, WakeWordService::class.java)
-        ContextCompat.startForegroundService(this, intent)
-        getPreferences(MODE_PRIVATE).edit {
-            putBoolean(KEY_SERVICE_RUNNING, true)
-        }
-        Toast.makeText(this, "Прослушивание включено", Toast.LENGTH_SHORT).show()
-    }
-
-    private fun stopListeningService() {
-        val intent = Intent(this, WakeWordService::class.java)
-        stopService(intent)
-        getPreferences(MODE_PRIVATE).edit {
-            putBoolean(KEY_SERVICE_RUNNING, false)
-        }
-        Toast.makeText(this, "Прослушивание выключено", Toast.LENGTH_SHORT).show()
     }
 }

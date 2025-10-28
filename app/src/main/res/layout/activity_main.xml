@@ -1,63 +1,71 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:padding="16dp">
-
-    <com.google.android.material.materialswitch.MaterialSwitch
-        android:id="@+id/switchListen"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginBottom="24dp"
-        android:text="Включить прослушивание" />
+    android:padding="16dp"
+    tools:context=".MainActivity">
 
     <TextView
-        android:id="@+id/textSelectedAudio"
-        android:layout_width="match_parent"
+        android:id="@+id/titleTextView"
+        android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginBottom="8dp"
-        android:text="Аудио не выбрано" />
+        android:text="Wake Word Alarm"
+        android:textAppearance="@style/TextAppearance.Material3.HeadlineLarge"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent" />
+
+    <TextView
+        android:id="@+id/descriptionTextView"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="Приложение будет слушать в фоне указанную фразу и включать будильник."
+        android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/titleTextView" />
+
+    <com.google.android.material.materialswitch.MaterialSwitch
+        android:id="@+id/listeningSwitch"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="32dp"
+        android:text="Включить прослушивание"
+        android:textAppearance="@style/TextAppearance.Material3.BodyLarge"
+        android:textSize="18sp"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/descriptionTextView" />
+
+    <com.google.android.material.textfield.TextInputLayout
+        android:id="@+id/wakeWordInputLayout"
+        style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="24dp"
+        android:hint="Фраза для пробуждения"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/listeningSwitch">
+
+        <com.google.android.material.textfield.TextInputEditText
+            android:id="@+id/wakeWordEditText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+    </com.google.android.material.textfield.TextInputLayout>
 
     <com.google.android.material.button.MaterialButton
-        android:id="@+id/buttonChooseAudio"
+        android:id="@+id/selectRingtoneButton"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginBottom="16dp"
-        android:text="Выбрать мелодию" />
+        android:layout_marginTop="16dp"
+        android:text="Выбрать мелодию"
+        app:icon="@drawable/ic_music_note"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/wakeWordInputLayout" />
 
-    <!-- НОВАЯ КНОПКА -->
-    <com.google.android.material.button.MaterialButton
-        android:id="@+id/buttonDownloadLanguage"
-        style="@style/Widget.Material3.Button.OutlinedButton"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginBottom="24dp"
-        android:text="Скачать офлайн-распознавание" />
-
-    <RadioGroup
-        android:id="@+id/themeRadioGroup"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="32dp">
-
-        <RadioButton
-            android:id="@+id/radioLight"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Светлая тема" />
-
-        <RadioButton
-            android:id="@+id/radioDark"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Темная тема" />
-
-        <RadioButton
-            android:id="@+id/radioSystem"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Следовать системе" />
-    </RadioGroup>
-
-</LinearLayout>
+</androidx.constraintlayout.widget.ConstraintLayout>
